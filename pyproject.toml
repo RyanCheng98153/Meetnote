@@ -1,0 +1,24 @@
+[project]
+name = "meetnote"
+version = "0.1.0"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "faster-whisper>=1.1",
+    "pyannote.audio>=3.3",
+    "torch>=2.6",
+    "torchaudio>=2.6",
+    "transformers", # only for converting Breeze-ASR-25 to CTranslate2
+    "jiwer",
+    "opencc-python-reimplemented",
+    "yt-dlp",
+    "huggingface-hub<1.0",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu124" }
+torchaudio = { index = "pytorch-cu124" }
+
+[[tool.uv.index]]
+name = "pytorch-cu124"
+url = "https://download.pytorch.org/whl/cu124"
+explicit = true
