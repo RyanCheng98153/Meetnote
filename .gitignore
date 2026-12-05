@@ -3,3 +3,6 @@ data/
 models/
 out/
 __pycache__/
+candidates/*/.venv/
+candidates/*/src/
+candidates/*/pretrained_models/

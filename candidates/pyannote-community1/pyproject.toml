@@ -1,0 +1,19 @@
+[project]
+name = "cand-pyannote-community1"
+version = "0"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "pyannote.audio>=4",
+    "soundfile>=0.14.0",
+    "torch>=2.8",
+    "torchaudio>=2.8",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu126" }
+torchaudio = { index = "pytorch-cu126" }
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true

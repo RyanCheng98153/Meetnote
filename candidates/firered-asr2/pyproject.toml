@@ -1,0 +1,25 @@
+[project]
+name = "cand-firered-asr2"
+version = "0"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "fireredasr2s",
+    "torch",
+    "torchaudio",
+    "huggingface_hub",
+    "kaldi-native-fbank>=1.23.3",
+    "peft>=0.22.0",
+]
+
+[tool.uv]
+override-dependencies = ["torch==2.10.0", "torchaudio==2.10.0"]
+
+[tool.uv.sources]
+fireredasr2s = { path = "src", editable = true }
+torch = { index = "pytorch-cu126" }
+torchaudio = { index = "pytorch-cu126" }
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true

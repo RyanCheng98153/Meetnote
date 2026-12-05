@@ -1,0 +1,5 @@
+﻿[project]
+name = "cand-ocr"
+version = "0"
+requires-python = ">=3.10,<3.13"
+dependencies = ["rapidocr-onnxruntime", "av", "numpy<2.3", "opencc-python-reimplemented"]

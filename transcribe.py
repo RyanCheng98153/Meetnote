@@ -60,13 +60,15 @@ def main():
     t0 = time.time()
     segs, lang = transcribe(audio, a.model, a.language, a.compute_type, a.prompt)
     t_asr = time.time() - t0
+    turns = []
     if a.diarize:
-        assign(segs, diarize(audio, a.num_speakers))
+        turns = diarize(audio, a.num_speakers)
+        assign(segs, turns)
     t_all = time.time() - t0
 
     out = Path(a.out); out.parent.mkdir(parents=True, exist_ok=True)
     meta = {"model": a.model, "language": lang, "audio_sec": len(audio) / SR, "asr_sec": t_asr, "total_sec": t_all}
-    out.parent.joinpath(out.name + ".json").write_text(json.dumps({"meta": meta, "segments": segs}, ensure_ascii=False, indent=1), encoding="utf-8")
+    out.parent.joinpath(out.name + ".json").write_text(json.dumps({"meta": meta, "segments": segs, "turns": turns}, ensure_ascii=False, indent=1), encoding="utf-8")
     with open(out.parent.joinpath(out.name + ".txt"), "w", encoding="utf-8") as f:
         for s in segs:
             m, sec = divmod(int(s["start"]), 60)
