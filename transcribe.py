@@ -11,11 +11,16 @@ from faster_whisper import WhisperModel, decode_audio
 SR = 16000
 
 
-def transcribe(audio, model, language, compute_type, prompt):
+def transcribe(audio, model, language, compute_type, prompt, words=False):
     m = WhisperModel(model, device="cuda", compute_type=compute_type)
     segs, info = m.transcribe(audio, language=language, vad_filter=True, beam_size=5,
-                              initial_prompt=prompt, condition_on_previous_text=False)
-    out = [{"start": s.start, "end": s.end, "text": s.text.strip()} for s in segs]
+                              initial_prompt=prompt, condition_on_previous_text=False, word_timestamps=words)
+    out = []
+    for s in segs:
+        d = {"start": s.start, "end": s.end, "text": s.text.strip()}
+        if words and s.words:
+            d["words"] = [{"start": w.start, "end": w.end, "word": w.word} for w in s.words]
+        out.append(d)
     del m; gc.collect(); torch.cuda.empty_cache()  # free VRAM before diarization (8GB card)
     return out, info.language
 
@@ -33,15 +38,67 @@ def diarize(audio, num_speakers):
     return [(t.start, t.end, spk) for t, _, spk in ann.itertracks(yield_label=True)]
 
 
+def _speaker(start, end, turns):
+    """Speaker with the most overlap in [start, end]; if none overlaps, the nearest turn's speaker."""
+    best = {}
+    for a, b, spk in turns:
+        ov = min(b, end) - max(a, start)
+        if ov > 0:
+            best[spk] = best.get(spk, 0) + ov
+    if best:
+        return max(best, key=best.get)
+    if not turns:
+        return "UNKNOWN"
+    mid = (start + end) / 2
+    return min(turns, key=lambda t: max(t[0] - mid, mid - t[1]))[2]
+
+
+MIN_RUN_SEC = 0.5  # a speaker run shorter than this inside a segment is treated as diarization jitter
+
+
 def assign(segments, turns):
-    # shortcut: one speaker per ASR segment (max overlap); a segment spanning a speaker change keeps one label
+    """Label segments with speakers and return a new list.
+
+    Segments with word timestamps ("words") are split where the speaker changes: each word gets the speaker
+    it overlaps most, then runs shorter than MIN_RUN_SEC are merged into the neighbouring run.
+    Segments without words keep one speaker (max overlap), as before.
+    """
+    out = []
     for s in segments:
-        best = {}
-        for a, b, spk in turns:
-            ov = min(b, s["end"]) - max(a, s["start"])
-            if ov > 0:
-                best[spk] = best.get(spk, 0) + ov
-        s["speaker"] = max(best, key=best.get) if best else "UNKNOWN"
+        words = s.get("words")
+        if not words:
+            out.append({**s, "speaker": _speaker(s["start"], s["end"], turns)})
+            continue
+        runs = []  # [speaker, [words]]
+        for w in words:
+            spk = _speaker(w["start"], w["end"], turns)
+            if runs and runs[-1][0] == spk:
+                runs[-1][1].append(w)
+            else:
+                runs.append([spk, [w]])
+        # absorb short runs into the longer neighbour, shortest first, until all runs are long enough
+        dur = lambda r: r[1][-1]["end"] - r[1][0]["start"]
+        while len(runs) > 1:
+            i = min(range(len(runs)), key=lambda k: dur(runs[k]))
+            if dur(runs[i]) >= MIN_RUN_SEC:
+                break
+            nb = [j for j in (i - 1, i + 1) if 0 <= j < len(runs)]
+            j = max(nb, key=lambda k: dur(runs[k]))
+            if j < i:
+                runs[j][1].extend(runs[i][1])
+            else:
+                runs[j][1][:0] = runs[i][1]
+            del runs[i]
+            k = 0  # re-join neighbours that now share a speaker
+            while k < len(runs) - 1:
+                if runs[k][0] == runs[k + 1][0]:
+                    runs[k][1].extend(runs.pop(k + 1)[1])
+                else:
+                    k += 1
+        for spk, ws in runs:
+            out.append({"start": ws[0]["start"], "end": ws[-1]["end"],
+                        "text": "".join(w["word"] for w in ws).strip(), "speaker": spk, "words": ws})
+    return out
 
 
 def main():
@@ -58,12 +115,12 @@ def main():
 
     audio = decode_audio(a.audio, sampling_rate=SR)  # PyAV, no ffmpeg binary needed
     t0 = time.time()
-    segs, lang = transcribe(audio, a.model, a.language, a.compute_type, a.prompt)
+    segs, lang = transcribe(audio, a.model, a.language, a.compute_type, a.prompt, words=a.diarize)
     t_asr = time.time() - t0
     turns = []
     if a.diarize:
         turns = diarize(audio, a.num_speakers)
-        assign(segs, turns)
+        segs = assign(segs, turns)
     t_all = time.time() - t0
 
     out = Path(a.out); out.parent.mkdir(parents=True, exist_ok=True)
